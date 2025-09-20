@@ -3,6 +3,8 @@ using UnityEngine;
 using System.IO;
 using System.Diagnostics;
 using UnityEngine.UI;
+using Microsoft.Extensions.AI;
+using System;
 
 public class GigaChatExample : MonoBehaviour
 {
@@ -25,7 +27,10 @@ public class GigaChatExample : MonoBehaviour
 
         try
         {
-            var completionUpdates = chatClient.CompleteChatStreaming("Расскажи стих \"у лукоморья дуб зеленый\"");
+            AIFunction  weatherTool = AIFunctionFactory.Create((System.Func<string, int, string>)WeatherForecast);
+            AIFunction  timeTool = AIFunctionFactory.Create((System.Func<DateTime>)CurrentTime);
+            var completionUpdates = chatClient.CompleteChatStreaming("Какая погода будет в следующие 3 дня в москве?", new[]{weatherTool});
+            //var completionUpdates = chatClient.CompleteChatStreaming("Который час?", new[]{timeTool});
 
             await foreach (var upd in completionUpdates)
             {
@@ -44,8 +49,15 @@ public class GigaChatExample : MonoBehaviour
         [System.ComponentModel.Description("Город")] string location,
         [System.ComponentModel.Description("Период (дней)")] int num_days)
     {
-        // Здесь может быть реальный вызов API или бизнес-логика
+        UnityEngine.Debug.Log($"Call WeatherForecast: {location}, {num_days}");
         return $"В {location} +13, +15, +14 (на {num_days} дня)";
+    }
+
+    [System.ComponentModel.Description("Возвращает текущее время")]
+    private DateTime CurrentTime()
+    {
+        UnityEngine.Debug.Log($"Call CurrentTime");
+        return DateTime.Now;
     }
 
     /// <summary>

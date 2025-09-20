@@ -7,6 +7,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.Threading.Tasks;
 using System;
+using System.Linq;
 
 public class AIGigaChatAssistant : IAIAssistant
 {
@@ -60,28 +61,86 @@ public class AIGigaChatAssistant : IAIAssistant
         _tokenExpire = expireDt.AddSeconds(-60);
     }
 
-    public async IAsyncEnumerable<string> CompleteChatStreaming(string userInput)
+public async IAsyncEnumerable<string> CompleteChatStreaming(
+    string userInput,
+    IEnumerable<Microsoft.Extensions.AI.AIFunction> functions = null,
+    string functionCall = "auto"
+)
+{
+    // Добавляем сообщение пользователя в историю
+    _history.Add(new Dictionary<string, string>
     {
-        // Добавляем сообщение пользователя в историю
-        _history.Add(new Dictionary<string, string>
+        { "role", "user" },
+        { "content", userInput }
+    });
+
+    await EnsureToken();
+
+    // Формируем functions для GigaChat API
+    object[] functionsArray = null;
+    if (functions != null)
+    {
+        var list = new List<object>();
+        foreach (var f in functions)
         {
-            { "role", "user" },
-            { "content", userInput }
-        });
+            // GigaChat требует: name, description, parameters (JSON Schema), return_parameters (JSON Schema)
+            // Корректная сериализация JSON Schema для GigaChat
+            object parametersObj = null;
+            object returnParametersObj = null;
+            //if (f.JsonSchema != null)
+            {
+                if (f.JsonSchema is System.Text.Json.JsonElement je)
+                    parametersObj = JObject.Parse(je.GetRawText());
+                else
+                    parametersObj = f.JsonSchema;
+            }
+            if (f.ReturnJsonSchema != null)
+            {
+                if (f.ReturnJsonSchema is System.Text.Json.JsonElement je2)
+                    returnParametersObj = JObject.Parse(je2.GetRawText());
+                else
+                    returnParametersObj = f.ReturnJsonSchema;
+                // GigaChat требует, чтобы return_parameters содержал поле properties
+                if (returnParametersObj is JObject jRet && jRet["properties"] == null)
+                    jRet["properties"] = new JObject();
+            }
+            list.Add(new
+            {
+                name = f.Name,
+                description = f.Description,
+                parameters = parametersObj,
+                return_parameters = returnParametersObj
+            });
+        }
+        functionsArray = list.ToArray();
+    }
 
-        await EnsureToken();
+    // Формируем function_call для GigaChat API
+    object functionCallObj = null;
+    if (functionCall == "auto" || functionCall == "none")
+        functionCallObj = functionCall;
+    else if (!string.IsNullOrWhiteSpace(functionCall))
+        functionCallObj = new { name = functionCall };
 
+    // Основной цикл function calling
+    // Используем object вместо string для поддержки вложенных объектов (function_call)
+    var localHistory = new List<Dictionary<string, object>>();
+    foreach (var msg in _history)
+        localHistory.Add(msg.ToDictionary(kv => kv.Key, kv => (object)kv.Value));
+    bool functionCallLoop = true;
+    while (functionCallLoop)
+    {
         var requestBody = new
         {
             model = "GigaChat",
-            messages = _history,
-            // temperature = 1,
-            // top_p = 0.1,
-            // n = 1,
+            messages = localHistory,
             stream = true,
-            // max_tokens = 512,
-            // repetition_penalty = 1,
+            functions = functionsArray,
+            function_call = functionCallObj
         };
+
+        // Логируем тело запроса для отладки
+        UnityEngine.Debug.Log("GigaChat requestBody:\n" + JsonConvert.SerializeObject(requestBody, Formatting.Indented));
 
         var request = new HttpRequestMessage(HttpMethod.Post, "https://gigachat.devices.sberbank.ru/api/v1/chat/completions")
         {
@@ -91,19 +150,26 @@ public class AIGigaChatAssistant : IAIAssistant
         request.Headers.Add("X-Session-ID", _sessionId);
 
         using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorContent = await response.Content.ReadAsStringAsync();
+            UnityEngine.Debug.LogError($"GigaChat API error: {(int)response.StatusCode} {response.StatusCode}\n{errorContent}");
+            response.EnsureSuccessStatusCode();
+        }
 
-        // Чтение потока (streaming)
         using var stream = await response.Content.ReadAsStreamAsync();
         using var reader = new System.IO.StreamReader(stream);
 
         var assistantMessage = "";
+        var functionCallName = "";
+        var functionCallArgsBuilder = new StringBuilder();
+        bool isFunctionCall = false;
+
         while (!reader.EndOfStream)
         {
             var line = await reader.ReadLineAsync();
             if (!string.IsNullOrWhiteSpace(line))
             {
-                // Обычно стриминг-ответы идут как "data: {json}"
                 if (line.StartsWith("data:"))
                 {
                     var json = line.Substring(5).Trim();
@@ -113,7 +179,6 @@ public class AIGigaChatAssistant : IAIAssistant
                     if (string.IsNullOrWhiteSpace(json))
                         continue;
 
-                    // Проверяем, что json начинается с '{' (объект), иначе выбрасываем исключение
                     if (!json.StartsWith("{"))
                         throw new JsonReaderException($"Ожидался JSON-объект, но получено: {json}");
 
@@ -126,23 +191,126 @@ public class AIGigaChatAssistant : IAIAssistant
                     {
                         throw new JsonReaderException($"Ошибка парсинга JSON-объекта: {json}", ex);
                     }
-                    var content = jObj["choices"]?[0]?["delta"]?["content"]?.ToString();
+
+                    var delta = jObj["choices"]?[0]?["delta"];
+                    var content = delta?["content"]?.ToString();
+                    var functionCallToken = delta?["function_call"];
+
+                    // Если приходит обычный контент — выводим
                     if (!string.IsNullOrEmpty(content))
                     {
                         assistantMessage += content;
                         yield return content;
                     }
+
+                    // Если приходит function_call — собираем по частям
+                    if (functionCallToken != null)
+                    {
+                        isFunctionCall = true;
+                        var name = functionCallToken["name"]?.ToString();
+                        var argumentsChunk = functionCallToken["arguments"]?.ToString();
+
+                        if (!string.IsNullOrEmpty(name))
+                            functionCallName = name;
+                        if (!string.IsNullOrEmpty(argumentsChunk))
+                            functionCallArgsBuilder.Append(argumentsChunk);
+                    }
                 }
             }
         }
-        // Сохраняем ответ ассистента в историю для контекста
-        if (!string.IsNullOrEmpty(assistantMessage))
+
+        // Если был function_call — вызываем функцию и отправляем результат обратно в LLM
+        if (isFunctionCall && !string.IsNullOrEmpty(functionCallName))
         {
-            _history.Add(new Dictionary<string, string>
+            string functionResult = null;
+            try
+            {
+                var argsJson = functionCallArgsBuilder.ToString();
+                var argsObj = JsonConvert.DeserializeObject<Dictionary<string, object>>(argsJson);
+
+                // Найти функцию по имени
+                var func = functions?.FirstOrDefault(f => f.Name == functionCallName);
+                if (func == null)
+                    throw new Exception($"Функция '{functionCallName}' не найдена в коллекции functions.");
+
+                // Вызвать функцию асинхронно
+                var aiArgs = new Microsoft.Extensions.AI.AIFunctionArguments();
+                if (argsObj != null)
+                {
+                    foreach (var kv in argsObj)
+                        aiArgs[kv.Key] = kv.Value;
+                }
+                var result = await func.InvokeAsync(aiArgs, default);
+                // Корректная сериализация результата функции для GigaChat
+                if (result is System.Text.Json.JsonElement je)
+                    functionResult = je.GetRawText();
+                else
+                    functionResult = JsonConvert.SerializeObject(result);
+            }
+            catch (Exception ex)
+            {
+                functionResult = JsonConvert.SerializeObject(new { error = ex.Message });
+            }
+
+            // Сначала assistant function call (role: "assistant", function_call)
+            object argumentsObj;
+            try
+            {
+                argumentsObj = string.IsNullOrWhiteSpace(functionCallArgsBuilder.ToString())
+                    ? new JObject()
+                    : JsonConvert.DeserializeObject<object>(functionCallArgsBuilder.ToString());
+            }
+            catch
+            {
+                argumentsObj = functionCallArgsBuilder.ToString();
+            }
+            var assistantFunctionCall = new Dictionary<string, object>
             {
                 { "role", "assistant" },
-                { "content", assistantMessage }
-            });
+                { "function_call", new Dictionary<string, object>
+                    {
+                        { "name", functionCallName },
+                        { "arguments", argumentsObj }
+                    }
+                }
+            };
+            // Добавляем assistant function call как объект, а не как строку
+            localHistory.Add(assistantFunctionCall.ToDictionary(kv => kv.Key, kv => kv.Value));
+
+            // Затем сообщение с результатом функции
+            var functionMessage = new Dictionary<string, object>
+            {
+                { "role", "function" },
+                { "name", functionCallName },
+                { "content", functionResult }
+            };
+            localHistory.Add(functionMessage);
+
+            // После function_call повторяем цикл (новый запрос к LLM, без повторной передачи functions)
+            functionsArray = null;
+            functionCallObj = null;
+            continue;
+        }
+        else
+        {
+            // Если не было function_call — обычный вывод, завершаем цикл
+            if (!string.IsNullOrEmpty(assistantMessage))
+            {
+                localHistory.Add(new Dictionary<string, object>
+                {
+                    { "role", "assistant" },
+                    { "content", assistantMessage }
+                });
+            }
+            functionCallLoop = false;
         }
     }
+}
+
+// Старый вариант для обратной совместимости
+public async IAsyncEnumerable<string> CompleteChatStreaming(string userInput)
+{
+    await foreach (var chunk in CompleteChatStreaming(userInput, null, "auto"))
+        yield return chunk;
+}
 }
