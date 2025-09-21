@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 
 using Microsoft.Extensions.AI;
-using System.Collections.Generic;
 
 public enum AIRole
 {

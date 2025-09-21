@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+  <ui:VisualElement name="ChatRoot" class="chat-root">
+    <ui:ScrollView name="MessagesScroll" class="chat-scroll">
+      <ui:VisualElement name="MessagesContainer" class="messages-container" />
+    </ui:ScrollView>
+    <ui:VisualElement class="chat-input-bar">
+      <ui:TextField name="MessageInput" class="chat-input" multiline="false" />
+    </ui:VisualElement>
+  </ui:VisualElement>
+</ui:UXML>
