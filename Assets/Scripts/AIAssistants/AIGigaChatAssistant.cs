@@ -64,13 +64,15 @@ public class AIGigaChatAssistant : IAIAssistant
 public async IAsyncEnumerable<string> CompleteChatStreaming(
     string userInput,
     IEnumerable<Microsoft.Extensions.AI.AIFunction> functions = null,
-    string functionCall = "auto"
+    string functionCall = "auto",
+    AIRole role = AIRole.User
 )
 {
-    // Добавляем сообщение пользователя в историю
+    // Добавляем сообщение с выбранной ролью (user/system) в историю
+    string roleStr = role == AIRole.User ? "user" : "system";
     _history.Add(new Dictionary<string, string>
     {
-        { "role", "user" },
+        { "role", roleStr },
         { "content", userInput }
     });
 
@@ -286,9 +288,6 @@ public async IAsyncEnumerable<string> CompleteChatStreaming(
             };
             localHistory.Add(functionMessage);
 
-            // После function_call повторяем цикл (новый запрос к LLM, без повторной передачи functions)
-            functionsArray = null;
-            functionCallObj = null;
             continue;
         }
         else
@@ -296,7 +295,8 @@ public async IAsyncEnumerable<string> CompleteChatStreaming(
             // Если не было function_call — обычный вывод, завершаем цикл
             if (!string.IsNullOrEmpty(assistantMessage))
             {
-                localHistory.Add(new Dictionary<string, object>
+                // Добавляем финальное ассистентское сообщение в глобальную историю
+                _history.Add(new Dictionary<string, string>
                 {
                     { "role", "assistant" },
                     { "content", assistantMessage }
@@ -307,10 +307,10 @@ public async IAsyncEnumerable<string> CompleteChatStreaming(
     }
 }
 
-// Старый вариант для обратной совместимости
-public async IAsyncEnumerable<string> CompleteChatStreaming(string userInput)
-{
-    await foreach (var chunk in CompleteChatStreaming(userInput, null, "auto"))
-        yield return chunk;
-}
+    // Старый вариант для обратной совместимости
+    public async IAsyncEnumerable<string> CompleteChatStreaming(string userInput)
+    {
+        await foreach (var chunk in CompleteChatStreaming(userInput, null, "auto", AIRole.User))
+            yield return chunk;
+    }
 }

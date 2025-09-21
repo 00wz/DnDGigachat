@@ -12,26 +12,24 @@ public class GigaChatExample : MonoBehaviour
     [SerializeField] private ClientCredentialsSO clientCredentials;
 
     [SerializeField] private Text text;
+    [SerializeField] private InputField inputField;
     readonly string CertInstallerPath = System.IO.Path.Combine("CertificateForGigachat", "CertificateInstaller.exe");
 
     private AIGigaChatAssistant  chatClient;
 
-    private async void Start()
+    private async void OnSubmitMessage(string message)
     {
-        //InstallCertificate();
-        
-        // HttpClient рекомендуется создавать один раз на всё приложение
-        var httpClient = new HttpClient();
-
-        chatClient = new AIGigaChatAssistant(clientCredentials.ClientID, clientCredentials.ClientSecret, httpClient);
-
+        inputField.interactable = false;
+        inputField.text = string.Empty;
+        text.text += $"\nuser: {message}";
         try
         {
-            AIFunction  weatherTool = AIFunctionFactory.Create((System.Func<string, int, string>)WeatherForecast);
-            AIFunction  timeTool = AIFunctionFactory.Create((System.Func<DateTime>)CurrentTime);
-            var completionUpdates = chatClient.CompleteChatStreaming("Какая погода будет в следующие 3 дня в москве?", new[]{weatherTool});
-            //var completionUpdates = chatClient.CompleteChatStreaming("Который час?", new[]{timeTool});
+            AIFunction weatherTool = AIFunctionFactory.Create((System.Func<string, DateTime, string>)WeatherForecast);
+            AIFunction timeTool = AIFunctionFactory.Create((System.Func<DateTime>)CurrentTime);
+            var completionUpdates = chatClient.CompleteChatStreaming(message, new[] { weatherTool, timeTool });
+            //var completionUpdates = chatClient.CompleteChatStreaming("Который час?", new[]{timeTool, weatherTool});
 
+            text.text += "\nassistant: ";
             await foreach (var upd in completionUpdates)
             {
                 UnityEngine.Debug.Log("Chank: " + upd);
@@ -42,15 +40,28 @@ public class GigaChatExample : MonoBehaviour
         {
             UnityEngine.Debug.LogError($"Ошибка при обращении к GigaChat: {ex}");
         }
+        
+        inputField.interactable = true;
+        inputField.ActivateInputField();
+    }
+    private async void Start()
+    {
+        inputField.onSubmit.AddListener(OnSubmitMessage);
+        //InstallCertificate();
+        // HttpClient рекомендуется создавать один раз на всё приложение
+        var httpClient = new HttpClient();
+
+        chatClient = new AIGigaChatAssistant(clientCredentials.ClientID, clientCredentials.ClientSecret, httpClient);
+
     }
 
-    [System.ComponentModel.Description("Возвращает температуру в городе на заданный период")]
+    [System.ComponentModel.Description("Возвращает температуру в указанном городе в указанную дату. Для получения текущей даты и времени можешь вызвать функцию CurrentTime")]
     private string WeatherForecast(
         [System.ComponentModel.Description("Город")] string location,
-        [System.ComponentModel.Description("Период (дней)")] int num_days)
+        [System.ComponentModel.Description("Дата в формате DateTime")] DateTime date)
     {
-        UnityEngine.Debug.Log($"Call WeatherForecast: {location}, {num_days}");
-        return $"В {location} +13, +15, +14 (на {num_days} дня)";
+        UnityEngine.Debug.Log($"Call WeatherForecast: {location}, {date}");
+        return $"В {location} +14 (актуально на дату: {date})";
     }
 
     [System.ComponentModel.Description("Возвращает текущее время")]
