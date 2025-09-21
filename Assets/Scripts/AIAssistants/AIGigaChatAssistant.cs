@@ -49,8 +49,8 @@ public class AIGigaChatAssistant : IAIAssistant
         req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", basic);
         req.Headers.Add("RqUID", Guid.NewGuid().ToString());
 
-        var resp = await _httpClient.SendAsync(req);
-        var body = await resp.Content.ReadAsStringAsync();
+        var resp = await _httpClient.SendAsync(req).ConfigureAwait(false);
+        var body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
 
         var jObj = JObject.Parse(body);
@@ -151,15 +151,15 @@ public async IAsyncEnumerable<string> CompleteChatStreaming(
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
         request.Headers.Add("X-Session-ID", _sessionId);
 
-        using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            var errorContent = await response.Content.ReadAsStringAsync();
+            var errorContent = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
             UnityEngine.Debug.LogError($"GigaChat API error: {(int)response.StatusCode} {response.StatusCode}\n{errorContent}");
             response.EnsureSuccessStatusCode();
         }
 
-        using var stream = await response.Content.ReadAsStreamAsync();
+        using var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
         using var reader = new System.IO.StreamReader(stream);
 
         var assistantMessage = "";
@@ -169,7 +169,7 @@ public async IAsyncEnumerable<string> CompleteChatStreaming(
 
         while (!reader.EndOfStream)
         {
-            var line = await reader.ReadLineAsync();
+            var line = await reader.ReadLineAsync().ConfigureAwait(false);
             if (!string.IsNullOrWhiteSpace(line))
             {
                 if (line.StartsWith("data:"))
@@ -242,7 +242,7 @@ public async IAsyncEnumerable<string> CompleteChatStreaming(
                     foreach (var kv in argsObj)
                         aiArgs[kv.Key] = kv.Value;
                 }
-                var result = await func.InvokeAsync(aiArgs, default);
+                var result = await func.InvokeAsync(aiArgs, default).ConfigureAwait(false);
                 // Корректная сериализация результата функции для GigaChat
                 if (result is System.Text.Json.JsonElement je)
                     functionResult = je.GetRawText();
@@ -310,7 +310,7 @@ public async IAsyncEnumerable<string> CompleteChatStreaming(
     // Старый вариант для обратной совместимости
     public async IAsyncEnumerable<string> CompleteChatStreaming(string userInput)
     {
-        await foreach (var chunk in CompleteChatStreaming(userInput, null, "auto", AIRole.User))
+        await foreach (var chunk in CompleteChatStreaming(userInput, null, "auto", AIRole.User).ConfigureAwait(false))
             yield return chunk;
     }
 }

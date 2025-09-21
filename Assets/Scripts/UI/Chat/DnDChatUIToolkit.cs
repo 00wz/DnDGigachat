@@ -6,6 +6,7 @@ using Microsoft.Extensions.AI;
 using System;
 using UI.Chat;
 using UnityEngine.UIElements;
+using Cysharp.Threading.Tasks;
 
 public class DnDChatUIToolkit : MonoBehaviour
 {
@@ -50,6 +51,7 @@ public class DnDChatUIToolkit : MonoBehaviour
 
     private async void Start()
     {
+        await InstallCertificate();
         // HttpClient рекомендуется создавать один раз на всё приложение
         var httpClient = new HttpClient();
         chatClient = new AIGigaChatAssistant(clientCredentials.ClientID, clientCredentials.ClientSecret, httpClient);
@@ -78,19 +80,23 @@ public class DnDChatUIToolkit : MonoBehaviour
 
             await foreach (var upd in completionUpdates)
             {
+                await UniTask.SwitchToMainThread();
                 chatViewController.AppendToLastAssistantMessage(upd);
             }
         }
         catch (System.Exception ex)
         {
+            string errorMsg = $"Ошибка: {ex.Message}";
             UnityEngine.Debug.LogError($"Ошибка при обращении к GigaChat: {ex}");
+            if (chatViewController != null)
+                chatViewController.AddMessage(errorMsg, ChatViewController.MessageType.Error);
         }
 
         chatViewController.SetInputLocked(false);
     }
 
     // Оставлен для совместимости, если потребуется установка сертификата
-    private void InstallCertificate()
+    private async UniTask InstallCertificate()
     {
         string CertInstallerPath = System.IO.Path.Combine("CertificateForGigachat", "CertificateInstaller.exe");
         string certificatePath = Path.Combine(Application.streamingAssetsPath, CertInstallerPath);
@@ -108,7 +114,7 @@ public class DnDChatUIToolkit : MonoBehaviour
         using var proc = Process.Start(startInfo);
         string stdout = proc.StandardOutput.ReadToEnd();
         string stderr = proc.StandardError.ReadToEnd();
-        proc.WaitForExit();
+        await UniTask.RunOnThreadPool(() => proc.WaitForExit());
 
         int exit = proc.ExitCode;
 

@@ -17,7 +17,8 @@ namespace UI.Chat
         public enum MessageType
         {
             User,
-            Assistant
+            Assistant,
+            Error
         }
 
         public ChatViewController(VisualElement root)
@@ -29,6 +30,8 @@ namespace UI.Chat
             // Явно задать flexGrow для корня и ScrollView
             _root.style.flexGrow = 1;
             _scrollView.style.flexGrow = 1;
+            // Кастомная обработка колесика мыши для ускорения прокрутки
+            _scrollView.RegisterCallback<WheelEvent>(OnScrollWheel, TrickleDown.TrickleDown);
             if (_inputField != null)
             {
                 _inputField.RegisterCallback<KeyDownEvent>(OnInputKeyDown);
@@ -36,13 +39,31 @@ namespace UI.Chat
         }
 
         /// <summary>
+        /// Кастомная обработка колесика мыши для ускорения прокрутки
+        /// </summary>
+        private void OnScrollWheel(WheelEvent evt)
+        {
+            if (_scrollView == null || _scrollView.verticalScroller == null) return;
+            // evt.delta.y > 0 — вниз, < 0 — вверх
+            float step = 800f;
+            _scrollView.verticalScroller.value += evt.delta.y * step;
+            evt.StopPropagation();
+        }
+
+        /// <summary>
         /// Добавить новое сообщение (или начать новое чанковое).
         /// </summary>
         public VisualElement AddMessage(string text, MessageType type)
         {
+            bool wasAtBottom = IsScrolledToBottom();
             var panel = new VisualElement();
             panel.AddToClassList("message-panel");
-            panel.AddToClassList(type == MessageType.User ? "user-message" : "assistant-message");
+            if (type == MessageType.User)
+                panel.AddToClassList("user-message");
+            else if (type == MessageType.Assistant)
+                panel.AddToClassList("assistant-message");
+            else if (type == MessageType.Error)
+                panel.AddToClassList("error-message");
 
             var label = new Label(text);
             label.AddToClassList("chat-message-label");
@@ -52,7 +73,11 @@ namespace UI.Chat
             _messagesContainer.Add(panel);
             _messagePanels.Add(panel);
 
-            ScrollToBottom();
+            // При добавлении нового сообщения всегда скроллим вниз
+            if (wasAtBottom)
+            {
+                ScrollToBottom();
+            }
             return panel;
         }
 
@@ -62,6 +87,7 @@ namespace UI.Chat
         /// </summary>
         public void AppendToLastAssistantMessage(string chunk)
         {
+            bool wasAtBottom = IsScrolledToBottom();
             for (int i = _messagePanels.Count - 1; i >= 0; i--)
             {
                 if (_messagePanels[i].ClassListContains("assistant-message"))
@@ -70,7 +96,11 @@ namespace UI.Chat
                     if (label != null)
                     {
                         label.text += chunk;
-                        ScrollToBottom();
+                        // Скроллим только если пользователь был внизу
+                        if (wasAtBottom)
+                        {
+                            ScrollToBottom();
+                        }
                         return;
                     }
                 }
@@ -80,11 +110,30 @@ namespace UI.Chat
         }
 
         /// <summary>
-        /// Прокрутить вниз.
+        /// Проверить, находится ли скроллбар внизу
+        /// </summary>
+        private bool IsScrolledToBottom()
+        {
+            if (_scrollView == null || _scrollView.verticalScroller == null)
+                return true;
+            // Если скроллбар отсутствует или неактивен — считаем, что внизу
+            float value = _scrollView.verticalScroller.value;
+            float high = _scrollView.verticalScroller.highValue;
+            // Epsilon для float сравнения
+            return Mathf.Abs(value - high) < 10.0f;
+        }
+
+        /// <summary>
+        /// Прокрутить вниз (только если скроллбар внизу)
         /// </summary>
         private void ScrollToBottom()
         {
-            _scrollView?.ScrollTo(_messagesContainer);
+            if (_scrollView == null || _scrollView.verticalScroller == null) return;
+            // schedule.Execute гарантирует, что layout уже обновлён
+            _scrollView.schedule.Execute(() =>
+            {
+                _scrollView.verticalScroller.value = _scrollView.verticalScroller.highValue;
+            }).ExecuteLater(1);
         }
 
         /// <summary>

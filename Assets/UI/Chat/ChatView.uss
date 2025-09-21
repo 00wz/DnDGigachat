@@ -31,7 +31,6 @@
     flex-direction: row;
     align-items: flex-start;
     min-width: 0;
-    max-width: 100%;
     margin-top: 6px;
     margin-bottom: 6px;
     padding: 0;
@@ -42,13 +41,11 @@
 .chat-message-label {
     padding: 10px 14px;
     border-radius: 12px;
-    font-size: 15px;
+    font-size: 30px;
     background-color: #353b48;
     color: #fff;
     flex-wrap: wrap;
     /* box-shadow: 0 2px 8px #0002; // Не поддерживается в USS */
-    min-width: 0;
-    width: 100%;
 }
 
 .user-message {
@@ -67,6 +64,18 @@
     background-color: #636e72;
 }
 
+.error-message {
+    align-self: stretch;
+    margin: 0;
+    background-color: #c0392b;
+}
+.error-message .chat-message-label {
+    background-color: #c0392b;
+    color: #fff;
+    font-weight: bold;
+    text-align: center;
+}
+
 .chat-input-bar {
     flex-direction: row;
     align-items: center;
@@ -81,4 +90,5 @@
 .chat-input {
     flex-grow: 1;
     min-width: 0;
+    font-size: 30px;
 }
