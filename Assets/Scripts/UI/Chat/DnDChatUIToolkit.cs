@@ -7,6 +7,7 @@ using System;
 using UI.Chat;
 using UnityEngine.UIElements;
 using Cysharp.Threading.Tasks;
+using System.Text.RegularExpressions;
 
 public class DnDChatUIToolkit : MonoBehaviour
 {
@@ -46,7 +47,7 @@ public class DnDChatUIToolkit : MonoBehaviour
         chatRoot.styleSheets.Add(chatViewUss);
 
         chatViewController = new ChatViewController(chatRoot);
-        chatViewController.OnUserMessageSend += OnUserMessageSend;
+        chatViewController.OnUserMessageSend += (m) => OnUserMessageSend(m);
     }
 
     private async void Start()
@@ -60,10 +61,12 @@ public class DnDChatUIToolkit : MonoBehaviour
         await SendMessage(SYSTEM_PROMPT, AIRole.System);
     }
 
-    private async void OnUserMessageSend(string message)
+    private async UniTask OnUserMessageSend(string message)
     {
         await SendMessage(message, AIRole.User);
     }
+
+    private string assistantBuffer = "";
 
     private async System.Threading.Tasks.Task SendMessage(string message, AIRole aIRole = AIRole.User)
     {
@@ -72,17 +75,24 @@ public class DnDChatUIToolkit : MonoBehaviour
         if (aIRole != AIRole.System)
             chatViewController.AddMessage(message, ChatViewController.MessageType.User);
 
+        assistantBuffer = "";
+
         try
         {
-            var completionUpdates = chatClient.CompleteChatStreaming(message);
+            var completionUpdates = chatClient.CompleteChatStreaming(message, role: aIRole);
 
             chatViewController.AddMessage("", ChatViewController.MessageType.Assistant);
 
             await foreach (var upd in completionUpdates)
             {
                 await UniTask.SwitchToMainThread();
+                assistantBuffer += upd;
                 chatViewController.AppendToLastAssistantMessage(upd);
             }
+
+            // После получения всех чанков — парсим буфер на <img src="UUID" fuse="true"/>
+            await UniTask.SwitchToMainThread();
+            await ProcessAssistantBufferForImages();
         }
         catch (System.Exception ex)
         {
@@ -94,6 +104,33 @@ public class DnDChatUIToolkit : MonoBehaviour
 
         chatViewController.SetInputLocked(false);
     }
+
+    private async UniTask ProcessAssistantBufferForImages()
+    {
+        // Паттерн для поиска <img src="UUID" fuse="true"/>
+        string pattern = @"<img\s+src\s*=\s*[""'](?<uuid>[a-fA-F0-9\-]+)[""']\s+fuse\s*=\s*[""']true[""']\s*/?>";
+        var matches = Regex.Matches(assistantBuffer, pattern);
+
+        foreach (Match match in matches)
+        {
+            string uuid = match.Groups["uuid"].Value;
+            var imageBytes = await chatClient.DownloadImageByUUID(uuid);
+            await UniTask.SwitchToMainThread();
+            Texture2D tex = null;
+            if (imageBytes != null)
+            {
+                tex = new Texture2D(2, 2);
+                tex.LoadImage(imageBytes);
+            }
+            if (tex != null)
+            {
+                // Вставить изображение в чат через ChatViewController
+                chatViewController.AddImageMessage(tex);
+            }
+        }
+    }
+
+    
 
     // Оставлен для совместимости, если потребуется установка сертификата
     private async UniTask InstallCertificate()

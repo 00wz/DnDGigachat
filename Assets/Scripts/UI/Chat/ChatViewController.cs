@@ -182,5 +182,32 @@ namespace UI.Chat
                 }
             }
         }
+
+        /// <summary>
+        /// Добавить изображение как отдельное сообщение ассистента.
+        /// </summary>
+        public void AddImageMessage(Texture2D tex)
+        {
+            bool wasAtBottom = IsScrolledToBottom();
+            var panel = new VisualElement();
+            panel.AddToClassList("message-panel");
+            panel.AddToClassList("assistant-message");
+
+            var image = new UnityEngine.UIElements.Image();
+            image.image = tex;
+            image.scaleMode = ScaleMode.ScaleToFit;
+            image.style.width = 256;
+            image.style.height = 256;
+            image.AddToClassList("chat-image");
+            panel.Add(image);
+
+            _messagesContainer.Add(panel);
+            _messagePanels.Add(panel);
+
+            if (wasAtBottom)
+            {
+                ScrollToBottom();
+            }
+        }
     }
 }

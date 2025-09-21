@@ -92,3 +92,16 @@
     min-width: 0;
     font-size: 30px;
 }
+
+.chat-image {
+    margin: 10px 14px;
+    border-radius: 12px;
+    max-width: 320px;
+    max-height: 320px;
+    min-width: 64px;
+    min-height: 64px;
+    background-color: #222;
+    /* box-shadow: 0 2px 8px #0004; */ /* Не поддерживается в USS */
+    border: 2px solid #636e72;
+    align-self: flex-start;
+}
