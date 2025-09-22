@@ -15,7 +15,7 @@ public class AIGigaChatAssistant : IAIAssistant
     private List<Dictionary<string, string>> _history = new();
 
     // Максимальное количество символов в контексте (эвристика, можно заменить на подсчет токенов)
-    private const int MAX_CONTEXT_CHARS = 2000;
+    private const int MAX_CONTEXT_CHARS = 12000;
 
     /// <summary>
     /// Асинхронное суммирование истории сообщений через GigaChat
@@ -83,6 +83,16 @@ public class AIGigaChatAssistant : IAIAssistant
     /// </summary>
     private async Task CompressHistoryAsync()
     {
+        int totalChars;
+        while ((totalChars = _history.Sum(m => m["content"].Length)) > MAX_CONTEXT_CHARS)
+        {
+            int index = _history.FindIndex(m => m["role"] != "system");
+            if (index < 0) throw new Exception("Field to compress history");
+            _history.RemoveAt(index);
+        }
+        UnityEngine.Debug.Log($"Total chars count = {totalChars}");
+        /*
+
         if (_history.Count == 0)
         {
             return;
@@ -110,6 +120,7 @@ public class AIGigaChatAssistant : IAIAssistant
         //TODO: check result total histoty chars
 
         _history = result;
+        */
     }
     private string _sessionId;
     private readonly HttpClient _httpClient;
@@ -177,7 +188,7 @@ public class AIGigaChatAssistant : IAIAssistant
         await EnsureToken();
 
         // Сжимаем историю, если превышен лимит
-        //await CompressHistoryAsync();
+        await CompressHistoryAsync();
 
         // Формируем functions для GigaChat API
         object[] functionsArray = null;

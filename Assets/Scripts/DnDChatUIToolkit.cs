@@ -8,6 +8,7 @@ using UI.Chat;
 using UnityEngine.UIElements;
 using Cysharp.Threading.Tasks;
 using System.Text.RegularExpressions;
+using System.Collections.Generic;
 
 public class DnDChatUIToolkit : MonoBehaviour
 {
@@ -79,16 +80,20 @@ public class DnDChatUIToolkit : MonoBehaviour
 
         try
         {
-            var completionUpdates = chatClient.CompleteChatStreaming(message, role: aIRole);
-
-            chatViewController.AddMessage("", ChatViewController.MessageType.Assistant);
-
-            await foreach (var upd in completionUpdates)
+            IAsyncEnumerable<string> completionUpdates = null;
+            await UniTask.RunOnThreadPool(async () =>
             {
-                await UniTask.SwitchToMainThread();
-                assistantBuffer += upd;
-                chatViewController.AppendToLastAssistantMessage(upd);
-            }
+                completionUpdates = chatClient.CompleteChatStreaming(message, role: aIRole);
+
+                RunOnMainThread(() =>
+                chatViewController.AddMessage("", ChatViewController.MessageType.Assistant));
+
+                await foreach (var upd in completionUpdates)
+                {
+                    assistantBuffer += upd;
+                    RunOnMainThread(() => chatViewController.AppendToLastAssistantMessage(upd));
+                }
+            });
 
             // После получения всех чанков — парсим буфер на <img src="UUID" fuse="true"/>
             await UniTask.SwitchToMainThread();
@@ -103,6 +108,12 @@ public class DnDChatUIToolkit : MonoBehaviour
         }
 
         chatViewController.SetInputLocked(false);
+
+        async void RunOnMainThread(Action action)
+        {
+            await UniTask.SwitchToMainThread();
+            action?.Invoke();
+        }
     }
 
     private async UniTask ProcessAssistantBufferForImages()

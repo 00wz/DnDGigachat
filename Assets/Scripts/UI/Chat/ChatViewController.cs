@@ -12,6 +12,7 @@ namespace UI.Chat
         private List<VisualElement> _messagePanels = new List<VisualElement>();
         private TextField _inputField;
         private bool _inputLocked = false;
+        private bool _pendingScrollToBottom = false;
         public System.Action<string> OnUserMessageSend;
 
         public enum MessageType
@@ -35,6 +36,11 @@ namespace UI.Chat
             if (_inputField != null)
             {
                 _inputField.RegisterCallback<KeyDownEvent>(OnInputKeyDown);
+            }
+            // Подписка на событие изменения геометрии контейнера сообщений
+            if (_messagesContainer != null)
+            {
+                _messagesContainer.RegisterCallback<GeometryChangedEvent>(OnMessagesContainerGeometryChanged);
             }
         }
 
@@ -124,16 +130,24 @@ namespace UI.Chat
         }
 
         /// <summary>
-        /// Прокрутить вниз (только если скроллбар внизу)
+        /// Прокрутить вниз (отложенно, через событие GeometryChangedEvent)
         /// </summary>
         private void ScrollToBottom()
         {
             if (_scrollView == null || _scrollView.verticalScroller == null) return;
-            // schedule.Execute гарантирует, что layout уже обновлён
-            _scrollView.schedule.Execute(() =>
+            _pendingScrollToBottom = true;
+        }
+
+        /// <summary>
+        /// Обработчик события изменения геометрии контейнера сообщений
+        /// </summary>
+        private void OnMessagesContainerGeometryChanged(GeometryChangedEvent evt)
+        {
+            if (_pendingScrollToBottom && _scrollView != null && _scrollView.verticalScroller != null)
             {
                 _scrollView.verticalScroller.value = _scrollView.verticalScroller.highValue;
-            }).ExecuteLater(1);
+                _pendingScrollToBottom = false;
+            }
         }
 
         /// <summary>
@@ -196,8 +210,8 @@ namespace UI.Chat
             var image = new UnityEngine.UIElements.Image();
             image.image = tex;
             image.scaleMode = ScaleMode.ScaleToFit;
-            image.style.width = 256;
-            image.style.height = 256;
+            image.style.width = new Length(100, LengthUnit.Percent);
+            image.style.height = StyleKeyword.Auto;
             image.AddToClassList("chat-image");
             panel.Add(image);
 

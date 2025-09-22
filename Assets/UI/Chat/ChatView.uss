@@ -94,14 +94,11 @@
 }
 
 .chat-image {
-    margin: 10px 14px;
+    margin: 8px 0;
     border-radius: 12px;
-    max-width: 320px;
-    max-height: 320px;
-    min-width: 64px;
-    min-height: 64px;
+    width: 100%;
+    height: auto;
     background-color: #222;
-    /* box-shadow: 0 2px 8px #0004; */ /* Не поддерживается в USS */
     border: 2px solid #636e72;
-    align-self: flex-start;
+    align-self: stretch;
 }
