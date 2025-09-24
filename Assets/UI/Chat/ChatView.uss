@@ -7,6 +7,99 @@
     padding: 8px;
 }
 
+/* Health notification styles */
+.health-notification-container {
+    /* position: absolute; */ /* USS не поддерживает absolute, используем стандартный flow */
+    top: 60px;
+    left: 0;
+    right: 0;
+    /* z-index: 100; */
+    align-items: center;
+    pointer-events: none;
+    min-height: 0;
+}
+
+.health-notification {
+    min-width: 220px;
+    max-width: 400px;
+    margin-left: auto;
+    margin-right: auto;
+    margin-bottom: 8px;
+    padding: 14px 24px;
+    border-radius: 12px;
+    font-size: 22px;
+    font-weight: bold;
+    color: #fff;
+    background-color: #353b48;
+    /* box-shadow: 0 4px 16px #0006; */ /* USS не поддерживает box-shadow */
+    opacity: 0.95;
+    text-align: center;
+    pointer-events: none;
+    transition-property: opacity;
+    transition-duration: 0.3s;
+}
+
+.health-notification-positive {
+    background-color: #27ae60;
+}
+
+.health-notification-negative {
+    background-color: #c0392b;
+}
+
+.health-notification-neutral {
+    background-color: #636e72;
+}
+
+/* Healthbar styles */
+.healthbar-container {
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 12px;
+    padding: 8px 0 4px 0;
+    min-height: 32px;
+}
+
+.healthbar-label {
+    color: #fff;
+    font-size: 24px;
+    margin-right: 12px;
+    min-width: 120px;
+}
+
+.healthbar {
+    flex-grow: 1;
+    min-width: 0;
+    height: 28px;
+    background-color: #353b48;
+    border-radius: 8px;
+    --unity-progress-bar-background-color: #353b48;
+    --unity-progress-bar-foreground-color: #2ecc71;
+    --unity-progress-bar-border-radius: 8px;
+    --unity-progress-bar-height: 28px;
+    margin-right: 8px;
+}
+
+.exit-button {
+    min-width: 80px;
+    height: 32px;
+    margin-left: 12px;
+    padding: 0 18px;
+    background-color: #c0392b;
+    color: #fff;
+    font-size: 20px;
+    font-weight: bold;
+    border-radius: 8px;
+    border-width: 0;
+    align-self: center;
+    transition-property: background-color;
+    transition-duration: 0.2s;
+}
+.exit-button:hover {
+    background-color: #e74c3c;
+    color: #fff;
+}
+
 .chat-scroll {
     flex-grow: 1;
     min-height: 0;
@@ -15,7 +108,7 @@
     border-radius: 8px;
     border-width: 0;
     padding: 0;
-    overflow: hidden;
+    /* overflow: hidden; */
 }
 
 .messages-container {

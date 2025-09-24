@@ -8,11 +8,16 @@ namespace UI.Chat
     {
         private VisualElement _root;
         private ScrollView _scrollView;
-        private VisualElement _messagesContainer;
+        // private VisualElement _messagesContainer;
         private List<VisualElement> _messagePanels = new List<VisualElement>();
         private TextField _inputField;
+        private ProgressBar _healthBar;
+        private Label _healthBarLabel;
+        private VisualElement _healthNotificationContainer;
+        private Button _exitButton;
         private bool _inputLocked = false;
         private bool _pendingScrollToBottom = false;
+        private int _pendingScrollTries = 0;
         public System.Action<string> OnUserMessageSend;
 
         public enum MessageType
@@ -26,8 +31,20 @@ namespace UI.Chat
         {
             _root = root;
             _scrollView = _root.Q<ScrollView>("MessagesScroll");
-            _messagesContainer = _root.Q<VisualElement>("MessagesContainer");
+            // _messagesContainer = _root.Q<VisualElement>("MessagesContainer");
             _inputField = _root.Q<TextField>("MessageInput");
+            _healthBar = _root.Q<ProgressBar>("HealthBar");
+            _healthBarLabel = _root.Q<Label>("HealthBarLabel");
+            _healthNotificationContainer = _root.Q<VisualElement>("HealthNotificationContainer");
+            _exitButton = _root.Q<Button>("ExitButton");
+            if (_exitButton != null)
+            {
+#if UNITY_EDITOR
+                _exitButton.clicked += () => UnityEditor.EditorApplication.isPlaying = false;
+#else
+                _exitButton.clicked += () => Application.Quit();
+#endif
+            }
             // Явно задать flexGrow для корня и ScrollView
             _root.style.flexGrow = 1;
             _scrollView.style.flexGrow = 1;
@@ -37,11 +54,7 @@ namespace UI.Chat
             {
                 _inputField.RegisterCallback<KeyDownEvent>(OnInputKeyDown);
             }
-            // Подписка на событие изменения геометрии контейнера сообщений
-            if (_messagesContainer != null)
-            {
-                _messagesContainer.RegisterCallback<GeometryChangedEvent>(OnMessagesContainerGeometryChanged);
-            }
+            // (GeometryChangedEvent больше не используется)
         }
 
         /// <summary>
@@ -61,7 +74,7 @@ namespace UI.Chat
         /// </summary>
         public VisualElement AddMessage(string text, MessageType type)
         {
-            bool wasAtBottom = IsScrolledToBottom();
+            // bool wasAtBottom = IsScrolledToBottom();
             var panel = new VisualElement();
             panel.AddToClassList("message-panel");
             if (type == MessageType.User)
@@ -76,13 +89,24 @@ namespace UI.Chat
             label.style.whiteSpace = WhiteSpace.Normal;
             panel.Add(label);
 
-            _messagesContainer.Add(panel);
+            _scrollView.contentContainer.Add(panel);
             _messagePanels.Add(panel);
 
+            // Тест: добавить panel напрямую в contentContainer для проверки ScrollTo
+            // _scrollView.contentContainer.Add(panel);
+
+            // Debug: логируем состояние после добавления
+            Debug.Log($"[ChatViewController] panel.visible={panel.visible}, scrollView.visible={_scrollView.visible}, contentContainer.childCount={_scrollView.contentContainer.childCount}");
+
+            // Принудительно обновить layout перед ScrollTo
+            _scrollView.MarkDirtyRepaint();
+            _scrollView.contentContainer.MarkDirtyRepaint();
+
             // При добавлении нового сообщения всегда скроллим вниз
-            if (wasAtBottom)
+            // Всегда скроллим вниз
+            if (_scrollView != null)
             {
-                ScrollToBottom();
+                _scrollView.schedule.Execute(() => _scrollView.ScrollTo(panel)).ExecuteLater(1);
             }
             return panel;
         }
@@ -93,7 +117,7 @@ namespace UI.Chat
         /// </summary>
         public void AppendToLastAssistantMessage(string chunk)
         {
-            bool wasAtBottom = IsScrolledToBottom();
+            // bool wasAtBottom = IsScrolledToBottom();
             for (int i = _messagePanels.Count - 1; i >= 0; i--)
             {
                 if (_messagePanels[i].ClassListContains("assistant-message"))
@@ -102,10 +126,10 @@ namespace UI.Chat
                     if (label != null)
                     {
                         label.text += chunk;
-                        // Скроллим только если пользователь был внизу
-                        if (wasAtBottom)
+                        // Всегда скроллим вниз
+                        if (_scrollView != null)
                         {
-                            ScrollToBottom();
+                            _scrollView.schedule.Execute(() => _scrollView.ScrollTo(_messagePanels[i])).ExecuteLater(1);
                         }
                         return;
                     }
@@ -129,33 +153,14 @@ namespace UI.Chat
             return Mathf.Abs(value - high) < 10.0f;
         }
 
-        /// <summary>
-        /// Прокрутить вниз (отложенно, через событие GeometryChangedEvent)
-        /// </summary>
-        private void ScrollToBottom()
-        {
-            if (_scrollView == null || _scrollView.verticalScroller == null) return;
-            _pendingScrollToBottom = true;
-        }
-
-        /// <summary>
-        /// Обработчик события изменения геометрии контейнера сообщений
-        /// </summary>
-        private void OnMessagesContainerGeometryChanged(GeometryChangedEvent evt)
-        {
-            if (_pendingScrollToBottom && _scrollView != null && _scrollView.verticalScroller != null)
-            {
-                _scrollView.verticalScroller.value = _scrollView.verticalScroller.highValue;
-                _pendingScrollToBottom = false;
-            }
-        }
+        // ScrollToBottom и связанные методы больше не нужны
 
         /// <summary>
         /// Очистить все сообщения.
         /// </summary>
         public void Clear()
         {
-            _messagesContainer.Clear();
+            _scrollView.contentContainer.Clear();
             _messagePanels.Clear();
         }
 
@@ -166,7 +171,11 @@ namespace UI.Chat
         {
             _inputLocked = locked;
             if (_inputField != null)
+            {
                 _inputField.SetEnabled(!locked);
+                if (!locked)
+                    _inputField.Focus();
+            }
         }
 
         /// <summary>
@@ -176,6 +185,30 @@ namespace UI.Chat
         {
             if (_inputField != null)
                 _inputField.value = "";
+        }
+
+        /// <summary>
+        /// Полностью отключить и скрыть input field (невозможно сфокусировать до явного включения)
+        /// </summary>
+        public void DisableInputField()
+        {
+            if (_inputField != null)
+            {
+                _inputField.SetEnabled(false);
+                _inputField.style.display = DisplayStyle.None;
+            }
+        }
+
+        /// <summary>
+        /// Включить и показать input field (разблокировать для ввода)
+        /// </summary>
+        public void EnableInputField()
+        {
+            if (_inputField != null)
+            {
+                _inputField.style.display = DisplayStyle.Flex;
+                _inputField.SetEnabled(true);
+            }
         }
 
         /// <summary>
@@ -202,7 +235,7 @@ namespace UI.Chat
         /// </summary>
         public void AddImageMessage(Texture2D tex)
         {
-            bool wasAtBottom = IsScrolledToBottom();
+            // bool wasAtBottom = IsScrolledToBottom();
             var panel = new VisualElement();
             panel.AddToClassList("message-panel");
             panel.AddToClassList("assistant-message");
@@ -215,13 +248,84 @@ namespace UI.Chat
             image.AddToClassList("chat-image");
             panel.Add(image);
 
-            _messagesContainer.Add(panel);
+            _scrollView.contentContainer.Add(panel);
             _messagePanels.Add(panel);
 
-            if (wasAtBottom)
+            // Всегда скроллим вниз
+            if (_scrollView != null)
             {
-                ScrollToBottom();
+                _scrollView.schedule.Execute(() => _scrollView.ScrollTo(panel)).ExecuteLater(1);
             }
+        }
+
+        /// <summary>
+        /// Установить текущее и максимальное здоровье на полосе здоровья.
+        /// </summary>
+        public void SetHealth(int current, int max)
+        {
+            if (_healthBar != null)
+            {
+                _healthBar.lowValue = 0;
+                _healthBar.highValue = max;
+                _healthBar.value = Mathf.Clamp(current, 0, max);
+            }
+            if (_healthBarLabel != null)
+            {
+                _healthBarLabel.text = $"Здоровье: {current} / {max}";
+            }
+        }
+
+        /// <summary>
+        /// Показать всплывающее уведомление о здоровье (toast).
+        /// </summary>
+        /// <param name="text">Текст уведомления</param>
+        /// <param name="delta">Изменение здоровья (для цвета)</param>
+        public void ShowHealthNotification(string text, int delta)
+        {
+            if (_healthNotificationContainer == null || string.IsNullOrWhiteSpace(text))
+                return;
+
+            // Формируем текст: +5, -3, 0
+            string prefix = delta > 0 ? $"+{delta}" : delta.ToString();
+            string fullText = $"{prefix}: {text}";
+
+            var notification = new Label(fullText);
+            notification.AddToClassList("health-notification");
+            if (delta > 0)
+                notification.AddToClassList("health-notification-positive");
+            else if (delta < 0)
+                notification.AddToClassList("health-notification-negative");
+            else
+                notification.AddToClassList("health-notification-neutral");
+
+            // Уведомление должно быть overlay — добавляем только в _healthNotificationContainer
+            if (_healthNotificationContainer.style.position != Position.Absolute)
+            {
+                _healthNotificationContainer.style.position = Position.Absolute;
+                _healthNotificationContainer.style.left = 0;
+                _healthNotificationContainer.style.right = 0;
+                _healthNotificationContainer.style.top = 60;
+                _healthNotificationContainer.style.alignItems = Align.Center;
+                // pointerEvents и zIndex не поддерживаются напрямую в C# API Unity UI Toolkit
+            }
+            _healthNotificationContainer.Add(notification);
+
+            // Ограничиваем ширину и переносим длинный текст
+            notification.style.maxWidth = 400;
+            notification.style.whiteSpace = WhiteSpace.Normal;
+            notification.style.unityTextAlign = TextAnchor.MiddleCenter;
+
+            // Анимация исчезновения и удаление через UniTask
+            FadeAndRemoveNotificationUniTask(notification, 10f, 2.0f).Forget();
+        }
+
+        private async Cysharp.Threading.Tasks.UniTaskVoid FadeAndRemoveNotificationUniTask(Label notification, float showSeconds, float fadeSeconds)
+        {
+            await Cysharp.Threading.Tasks.UniTask.Delay(System.TimeSpan.FromSeconds(showSeconds));
+            notification.style.opacity = 0;
+            await Cysharp.Threading.Tasks.UniTask.Delay(System.TimeSpan.FromSeconds(fadeSeconds));
+            if (_healthNotificationContainer != null && notification.hierarchy.parent == _healthNotificationContainer)
+                _healthNotificationContainer.Remove(notification);
         }
     }
 }

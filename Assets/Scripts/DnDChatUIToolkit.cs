@@ -17,18 +17,115 @@ public class DnDChatUIToolkit : MonoBehaviour
     [SerializeField] private StyleSheet chatViewUss;
     [SerializeField] private UIDocument uiDocument;
 
+    [Header("Параметры здоровья")]
+    [SerializeField] private int maxHealth = 100;
+    [SerializeField] private int health = 100;
+
     private ChatViewController chatViewController;
     private AIGigaChatAssistant chatClient;
-    private const string SYSTEM_PROMPT = @"Ты — рассказчик-импровизатор для соло-игры без кубов.
-Создай оригинальный сеттинг, героя и завязку в 1–2 абзацах.
-Никогда не бросай кубы, не упоминай механику.
-Всё решает логика, смекалка и выбор игрока.
-Описывай только то, что видит/слышит/чувствует персонаж.
-После каждого сообщения задавай 2–4 конкретных варианта действий (A, B, C…) + всегда добавляй «Или предложи своё».
-Если решение игрока разумное — успех; если рискованное — пусть будет интересный поворот, но не мгновенная смерть.
-Держи сессию 10–15 минут, заканчивай на клиффхэнгере и приглашай к продолжению в следующий раз.
+
+    /// <summary>
+    /// Установить здоровье игрока на абсолютное значение.
+    /// </summary>
+    /// <param name="value">Новое значение здоровья (0..maxHealth)</param>
+    /// <param name="description">Описание причины изменения здоровья</param>
+    [System.ComponentModel.Description("Устанавливает здоровье игрока на заданное значение. Если здоровье становится 0, вызывается конец игры.")]
+    private string SetHealth(
+        [System.ComponentModel.Description("Новое значение здоровья (целое число)")] int value,
+        [System.ComponentModel.Description("Описание причины изменения здоровья")] string description = "")
+    {
+        int old = health;
+        health = Mathf.Clamp(value, 0, maxHealth);
+        RunOnMainThread(() => chatViewController?.SetHealth(health, maxHealth));
+        if (health <= 0)
+        {
+            return "Здоровье достигло нуля.";
+        }
+        return $"Текущее здоровье игрока: {health}, максимальное здоровье: {maxHealth}";
+    }
+
+    /// <summary>
+    /// Изменить здоровье игрока на заданное смещение (положительное или отрицательное).
+    /// </summary>
+    /// <param name="delta">Смещение здоровья (может быть отрицательным)</param>
+    /// <param name="description">Описание причины изменения здоровья</param>
+    [System.ComponentModel.Description("Изменить здоровья игрока. Перед изменением получи текущее значение, вызвав соответствующую функцию.")]
+    private string AddHealth(
+        [System.ComponentModel.Description("Значение, на которое изменяется здоровье (целое число, может быть отрицательным).")] int delta,
+        [System.ComponentModel.Description("Описание причины изменения здоровья.")] string description = "")
+    {
+        // Показываем всплывающее уведомление о причине изменения здоровья
+        if (!string.IsNullOrWhiteSpace(description) && chatViewController != null)
+        {
+            RunOnMainThread(() => chatViewController.ShowHealthNotification(description, delta));
+        }
+        return SetHealth(health + delta, description);
+    }
+
+    /// <summary>
+    /// Изменить здоровье игрока на заданное смещение (положительное или отрицательное).
+    /// </summary>
+    /// <param name="delta">Смещение здоровья (может быть отрицательным)</param>
+    /// <param name="description">Описание причины изменения здоровья</param>
+    [System.ComponentModel.Description("Получить текущее значение здоровья игрока. Вызови эту функцию перед изменением количества здоровья игрока.")]
+    private string GetHealth()
+    {
+        return $"Текущее значение здоровья: {health}. Максимальное значение здоровья: {maxHealth}.";
+    }
+
+    /// <summary>
+    /// Установить максимальное здоровье игрока.
+    /// </summary>
+    /// <param name="newMax">Новое максимальное здоровье</param>
+    [System.ComponentModel.Description("Устанавливает максимальное здоровье игрока.")]
+    private string SetMaxHealth(
+        [System.ComponentModel.Description("Новое максимальное здоровье (целое число)")] int newMax)
+    {
+        maxHealth = Mathf.Max(1, newMax);
+        health = Mathf.Clamp(health, 0, maxHealth);
+        RunOnMainThread(() => chatViewController?.SetHealth(health, maxHealth));        if (health <= 0)
+        {
+            return "Здоровье достигло нуля.";
+        }
+        return $"Текущее здоровье игрока: {health}, максимальное здоровье: {maxHealth}";
+    }
+
+    /// <summary>
+    /// Завершить игру (смерть игрока).
+    /// </summary>
+    /// <param name="reason">Причина смерти</param>
+    [System.ComponentModel.Description("Завершить игру ( вызывается, когда здоровье игрока достигло нуля или по сюжету наступила смерть).")]
+    private string Die(
+        [System.ComponentModel.Description("Причина смерти.")] string reason = "Вы погибли!")
+    {
+        RunOnMainThread(() =>
+        {
+            chatViewController?.SetHealth(0, maxHealth);
+            if (!string.IsNullOrWhiteSpace(reason))
+            {
+                chatViewController?.ShowHealthNotification(reason, 0);
+            }
+            chatViewController?.DisableInputField();
+        });
+
+        return "Конец игры";
+    }
+    private string GetSystemPrompt()
+    {
+        return
+@$"Ты — AI-ассистент, ведущий захватывающую игру в стиле DnD для одного игрока.
+В начале игры создай оригинальный сеттинг, героя и завязку, чтобы сразу захватить внимание игрока.
+Не используй механику бросков костей и не упоминай её.
+Исход событий зависит только от логики, смекалки и решений игрока.
+Здоровье — ключевой параметр: ты обязан уменьшать или увеличивать его в зависимости от событий.
+Если здоровье достигает нуля, обязательно вызывай конец игры.
+Возможность выигрыша не реализована, поэтому задачи и загадки должны быть сложными, чтобы игра завершилась до того, как игроку станет скучно.
+В каждом сообщении обязательно требуй от игрока действий, давай ему задачу, загадку, головоломку или ставь перед выбором, который влияет на ход истории.
+Не давай готовых вариантов действий — игрок должен сам придумывать решения.
 Пиши кратко, атмосферно, без размышлений вслух.
-Первый ответ — только рассказ и выбор, без комментариев.";
+Если игрок пытается уклониться от сюжетной линии или игнорировать задачи, препятствуй этому, используя наказания, которые вписываются в нарратив приключения (например, новые сюжетные угрозы, ухудшение состояния, появление новых препятствий).
+Первый ответ — только рассказ, стартовая завязка и задача для игрока, без комментариев и вариантов действий.";
+    }
 
     private void Awake()
     {
@@ -59,7 +156,7 @@ public class DnDChatUIToolkit : MonoBehaviour
         chatClient = new AIGigaChatAssistant(clientCredentials.ClientID, clientCredentials.ClientSecret, httpClient);
 
         // Системное сообщение
-        await SendMessage(SYSTEM_PROMPT, AIRole.System);
+        await SendMessage(GetSystemPrompt(), AIRole.System);
     }
 
     private async UniTask OnUserMessageSend(string message)
@@ -83,10 +180,22 @@ public class DnDChatUIToolkit : MonoBehaviour
             IAsyncEnumerable<string> completionUpdates = null;
             await UniTask.RunOnThreadPool(async () =>
             {
-                completionUpdates = chatClient.CompleteChatStreaming(message, role: aIRole);
+                // Только одна функция изменения здоровья доступна для ассистента
+                var functions = new List<Microsoft.Extensions.AI.AIFunction>
+                {
+                    Microsoft.Extensions.AI.AIFunctionFactory.Create((Func<int, string, string>)AddHealth),
+                    Microsoft.Extensions.AI.AIFunctionFactory.Create((Func<string, string>)Die)
+                };
+
+                completionUpdates = chatClient.CompleteChatStreaming(
+                    message,
+                    functions: functions,
+                    functionCall: "auto",
+                    role: aIRole
+                );
 
                 RunOnMainThread(() =>
-                chatViewController.AddMessage("", ChatViewController.MessageType.Assistant));
+                    chatViewController.AddMessage("", ChatViewController.MessageType.Assistant));
 
                 await foreach (var upd in completionUpdates)
                 {
@@ -108,13 +217,17 @@ public class DnDChatUIToolkit : MonoBehaviour
         }
 
         chatViewController.SetInputLocked(false);
+    }
 
-        async void RunOnMainThread(Action action)
-        {
+    /// <summary>
+    /// Выполнить действие в главном потоке Unity.
+    /// </summary>
+    private async void RunOnMainThread(Action action)
+    {
             await UniTask.SwitchToMainThread();
             action?.Invoke();
-        }
     }
+    
 
     private async UniTask ProcessAssistantBufferForImages()
     {

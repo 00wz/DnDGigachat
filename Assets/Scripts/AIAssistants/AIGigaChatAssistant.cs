@@ -226,6 +226,7 @@ public class AIGigaChatAssistant : IAIAssistant
                     return_parameters = returnParametersObj
                 });
             }
+            list.Add(new { name = "text2image" });//костыль, что бы гигачат отправлял картинки
             functionsArray = list.ToArray();
         }
 
